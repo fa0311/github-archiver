@@ -82,8 +82,8 @@ graph TB
 - CLI execution collects repository failures and reports them together.
 - Scheduled execution logs per-repository failures and continues through the remaining repositories.
 - A failed command rejects with `GitHubArchiverCommandError`, which carries its stderr. Commands are retried with backoff unless they fail with `GitHubArchiverPermanentError`.
-- `git lfs fetch` failures are classified from stderr: objects deleted upstream are reported as a warning and count as success, transient failures (network, rate limit, 5xx) are retried, and anything else is permanent.
-- Provider tokens reach Git through `GIT_CONFIG_*` environment variables, never through argv, so they cannot leak into error messages or the process list.
+- `git lfs fetch` failures are classified from stderr: objects deleted upstream (a per-object 404, whatever the provider calls it) are reported as a warning and count as success, transient failures (network, rate limit, 5xx) are retried, and anything else is permanent.
+- Provider tokens reach Git through `GIT_CONFIG_*` environment variables, never through argv, so they cannot leak into error messages or the process list. The header is scoped to the repository origin (`http.<origin>/.extraHeader`), so LFS storage on another host never receives it.
 
 ## Testing Strategy
 

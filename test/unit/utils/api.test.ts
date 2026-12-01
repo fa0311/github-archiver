@@ -76,9 +76,18 @@ describe("ApiClient.query", () => {
 });
 
 describe("ApiClient.gitConfig", () => {
-	it("emits a Basic auth header, or nothing without a token", () => {
+	it("emits a Basic auth header scoped to the repository origin, or nothing without a token", () => {
 		const basic = Buffer.from("x-access-token:t").toString("base64");
-		expect(createGitHubApi("t").gitConfig).toEqual([["http.extraHeader", `Authorization: Basic ${basic}`]]);
-		expect(createGitHubApi(undefined).gitConfig).toEqual([]);
+		expect(createGitHubApi("t").gitConfig(new URL("https://github.com/o/r.git"))).toEqual([
+			["http.https://github.com/.extraHeader", `Authorization: Basic ${basic}`],
+		]);
+		const oauth2 = Buffer.from("oauth2:t").toString("base64");
+		expect(createGitLabApi("t").gitConfig(new URL("https://gitlab.example.com:8443/g/p.git"))).toEqual([
+			["http.https://gitlab.example.com:8443/.extraHeader", `Authorization: Basic ${oauth2}`],
+		]);
+		expect(createGiteaApi("t").gitConfig(new URL("http://gitea.example.com/o/p.git"))).toEqual([
+			["http.http://gitea.example.com/.extraHeader", `Authorization: Basic ${oauth2}`],
+		]);
+		expect(createGitHubApi(undefined).gitConfig(new URL("https://github.com/o/r.git"))).toEqual([]);
 	});
 });

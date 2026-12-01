@@ -22,6 +22,6 @@ export const createGiteaApi = (token?: string): ApiClient => {
 			const endpoint = new URL(`/api/v1/repos/${repositoryName(url)}`, new URL(url).origin);
 			return describeRepository(endpoint, headers);
 		},
-		gitConfig: token ? gitAuthConfig("oauth2", token) : [],
+		gitConfig: (url) => (token ? gitAuthConfig(url, "oauth2", token) : []),
 	};
 };

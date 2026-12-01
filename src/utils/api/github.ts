@@ -25,6 +25,6 @@ export const createGitHubApi = (token?: string): ApiClient => {
 			const endpoint = new URL(`/repos/${repositoryName(url)}`, "https://api.github.com");
 			return describeRepository(endpoint, headers);
 		},
-		gitConfig: token ? gitAuthConfig("x-access-token", token) : [],
+		gitConfig: (url) => (token ? gitAuthConfig(url, "x-access-token", token) : []),
 	};
 };

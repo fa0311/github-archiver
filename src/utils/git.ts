@@ -65,7 +65,7 @@ export const createGitSpawn = (git: string, options: RunOptions) => {
 						const failure = classifyLfsFetchFailure(error.stderr);
 						switch (failure.type) {
 							case "missing":
-								return failure.oids;
+								return failure.objects;
 							case "transient":
 								throw error;
 							case "other":

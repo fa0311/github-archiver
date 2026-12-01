@@ -22,6 +22,6 @@ export const createGitLabApi = (token?: string): ApiClient => {
 			const endpoint = new URL(`/api/v4/projects/${encodeURIComponent(repositoryName(url))}`, new URL(url).origin);
 			return describeRepository(endpoint, headers);
 		},
-		gitConfig: token ? gitAuthConfig("oauth2", token) : [],
+		gitConfig: (url) => (token ? gitAuthConfig(url, "oauth2", token) : []),
 	};
 };
