@@ -75,10 +75,10 @@ describe("ApiClient.query", () => {
 	});
 });
 
-describe("ApiClient.gitArgs", () => {
-	it("emits Basic auth args, or none without a token", () => {
+describe("ApiClient.gitConfig", () => {
+	it("emits a Basic auth header, or nothing without a token", () => {
 		const basic = Buffer.from("x-access-token:t").toString("base64");
-		expect(createGitHubApi("t").gitArgs).toEqual(["-c", `http.extraHeader=Authorization: Basic ${basic}`]);
-		expect(createGitHubApi(undefined).gitArgs).toEqual([]);
+		expect(createGitHubApi("t").gitConfig).toEqual([["http.extraHeader", `Authorization: Basic ${basic}`]]);
+		expect(createGitHubApi(undefined).gitConfig).toEqual([]);
 	});
 });

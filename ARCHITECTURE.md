@@ -51,7 +51,9 @@ graph TD
 2. **Query Expansion**: Direct URLs and GitHub API query results become repository targets
 3. **Deduplication**: Repositories gathered from URLs and GitHub API responses are keyed by `owner/repo`
 4. **Archive Coordination**: Repositories are processed with an internal concurrency limit
-5. **Mirror Operation**: Clone missing archives and `fetch` existing mirror directories
+5. **Mirror Operation**: Clone missing archives and `fetch` existing mirror directories, then mirror the default branch
+6. **Metadata**: Write the description and last-modified time
+7. **LFS**: Fetch LFS objects last, so an LFS failure never blocks the steps above
 
 ## Data Flow
 
@@ -79,6 +81,9 @@ graph TB
 - Validation errors are wrapped in `GitHubArchiverZodParseError`.
 - CLI execution collects repository failures and reports them together.
 - Scheduled execution logs per-repository failures and continues through the remaining repositories.
+- A failed command rejects with `GitHubArchiverCommandError`, which carries its stderr. Commands are retried with backoff unless they fail with `GitHubArchiverPermanentError`.
+- `git lfs fetch` failures are classified from stderr: objects deleted upstream are reported as a warning and count as success, transient failures (network, rate limit, 5xx) are retried, and anything else is permanent.
+- Provider tokens reach Git through `GIT_CONFIG_*` environment variables, never through argv, so they cannot leak into error messages or the process list.
 
 ## Testing Strategy
 

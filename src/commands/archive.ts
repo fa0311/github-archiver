@@ -6,7 +6,7 @@ import { catchError } from "../utils/catch.ts";
 import { type RepositoryProvider, repositoryProviderSchema } from "../utils/config.ts";
 import { parseEnv } from "../utils/env.ts";
 import { createGitSpawn } from "../utils/git.ts";
-import { formatDuration, info, success, title } from "../utils/log.ts";
+import { formatDuration, info, success, title, warning } from "../utils/log.ts";
 import { placeholder } from "../utils/placeholder.ts";
 import { progress } from "../utils/progress.ts";
 import { repositoryName } from "../utils/repository.ts";
@@ -80,19 +80,20 @@ export default class Archive extends Command {
 					path: placeholder(flags.output, { name, provider: flags.provider }),
 					url: input,
 					description: await safeCommand(() => api.describe(input)),
-					gitArgs: api.gitArgs,
+					gitConfig: api.gitConfig,
 				};
 			}
 			return Object.values(result);
 		})();
 
 		const semaphore = new Semaphore(5);
+		const warnings: string[] = [];
 
 		await progress({ hidden: flags.quiet }, async (multiBar) => {
 			await multiBar.create({ total: repositories.length, filename: "Repositories", hidden: repositories.length <= 1 }, async (bar) => {
-				const promises = repositories.map(async ({ name, path, url, description, gitArgs }) => {
+				const promises = repositories.map(async ({ name, path, url, description, gitConfig }) => {
 					await semaphore.runExclusive(async () => {
-						const repository = git.repository(path, gitArgs);
+						const repository = git.repository(path, gitConfig);
 						const exists = await repository.has();
 
 						if (exists) {
@@ -106,6 +107,11 @@ export default class Archive extends Command {
 						await repository.writeWebLastModified();
 						await repository.writeDescription(description ?? "");
 
+						const missing = await safeCommand(() => repository.fetchLfs());
+						if (missing.length > 0) {
+							warnings.push(`Skipped ${missing.length} LFS objects of ${name} that no longer exist upstream: ${missing.join(", ")}`);
+						}
+
 						bar.increment();
 					});
 				});
@@ -113,6 +119,9 @@ export default class Archive extends Command {
 			});
 		});
 
+		for (const message of warnings) {
+			this.log(warning(message));
+		}
 		this.log(success("Archive completed successfully"));
 	}
 

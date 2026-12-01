@@ -19,6 +19,17 @@ export class GitHubArchiverRepositoryError extends GitHubArchiverError {
 	}
 }
 
+export class GitHubArchiverCommandError extends GitHubArchiverError {
+	readonly stderr: string;
+
+	constructor(commands: string[], status: NodeJS.Signals | number | null, stderr: string) {
+		super(`${commands.join(" ")} failed: ${status}\n${stderr}`);
+		this.stderr = stderr;
+	}
+}
+
+export class GitHubArchiverPermanentError extends GitHubArchiverError {}
+
 export const unreachable = () => {
 	throw new GitHubArchiverError("Unreachable code");
 };

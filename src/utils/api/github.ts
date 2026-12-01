@@ -1,6 +1,6 @@
 import z from "zod";
 import { repositoryName } from "../repository.ts";
-import { type ApiClient, describeRepository, gitAuthArgs, pagination } from "./client.ts";
+import { type ApiClient, describeRepository, gitAuthConfig, pagination } from "./client.ts";
 
 const repositorySchema = z.object({
 	clone_url: z.httpUrl(),
@@ -25,6 +25,6 @@ export const createGitHubApi = (token?: string): ApiClient => {
 			const endpoint = new URL(`/repos/${repositoryName(url)}`, "https://api.github.com");
 			return describeRepository(endpoint, headers);
 		},
-		gitArgs: token ? gitAuthArgs("x-access-token", token) : [],
+		gitConfig: token ? gitAuthConfig("x-access-token", token) : [],
 	};
 };

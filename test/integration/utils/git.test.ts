@@ -1,19 +1,29 @@
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { createGitHubApi } from "../../../src/utils/api/github.js";
+import { GitHubArchiverCommandError } from "../../../src/utils/error.js";
 import { createGitSpawn } from "../../../src/utils/git.js";
 import { createIntegration } from "../../utils/integration.js";
 
-const createGit = async (cwd: string, archivePath: string) => {
-	const testGitConfigPath = fileURLToPath(new URL("../../fixtures/gitconfig", import.meta.url));
-	const env = {
-		GIT_CONFIG_GLOBAL: testGitConfigPath,
-		GIT_CONFIG_NOSYSTEM: "1",
-	};
+const env = {
+	GIT_CONFIG_GLOBAL: fileURLToPath(new URL("../../fixtures/gitconfig", import.meta.url)),
+	GIT_CONFIG_NOSYSTEM: "1",
+};
 
+const listen = async (server: http.Server) => {
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+};
+
+const createGit = async (cwd: string, archivePath: string) => {
 	const run = async (...args: string[]) => {
 		const { stdout } = await promisify(execFile)("git", args, { cwd, env });
 		return stdout.trim();
@@ -272,5 +282,48 @@ describe("createGitSpawn", () => {
 
 		await expect(git.ref("refs/heads/recreated-branch")).resolves.toBe(newTip);
 		expect(newTip).not.toBe(oldTip);
+	});
+
+	it("fetches LFS objects of a repository without any", async () => {
+		const { repository, clone } = await createArchive();
+
+		await clone();
+
+		await expect(repository.fetchLfs()).resolves.toEqual([]);
+	});
+
+	it("reports LFS objects deleted upstream without failing", async () => {
+		const { archive, archivePath, git, clone } = await createArchive();
+		const oid = "3b5d6955e2cb6358076fa3c67cc5182f13ee45707e0fade1829ff7d012ed2d0e";
+		await git.commit("asset.bin", `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize 12\n`);
+		await clone();
+
+		await using server = http.createServer((_, response) => {
+			const error = { code: 404, message: "Object does not exist on the server" };
+			response.writeHead(200, { "Content-Type": "application/vnd.git-lfs+json" });
+			response.end(JSON.stringify({ transfer: "basic", objects: [{ oid, size: 12, error }] }));
+		});
+		const repository = archive.repository(archivePath, [["lfs.url", `${await listen(server)}/lfs`]]);
+
+		await expect(repository.fetchLfs()).resolves.toEqual([oid]);
+	});
+
+	it("sends the token from the environment and keeps it out of failures", async () => {
+		const temp = await integration.temp();
+		const token = "ghp_secret";
+		const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+		const authorizations: (string | undefined)[] = [];
+
+		await using server = http.createServer((request, response) => {
+			authorizations.push(request.headers.authorization);
+			response.writeHead(404).end();
+		});
+		const repository = createGitSpawn("git", { env }).repository(path.join(temp, "archive.git"), createGitHubApi(token).gitConfig);
+
+		const error = await repository.clone(`${await listen(server)}/owner/repo.git`).catch((error: Error) => error);
+		expect(error).toBeInstanceOf(GitHubArchiverCommandError);
+		expect((error as Error).message).not.toContain(basic);
+		expect((error as Error).message).not.toContain(token);
+		expect(authorizations).toContain(`Basic ${basic}`);
 	});
 });

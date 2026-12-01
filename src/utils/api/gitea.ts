@@ -1,6 +1,6 @@
 import z from "zod";
 import { repositoryName } from "../repository.ts";
-import { type ApiClient, describeRepository, gitAuthArgs, pagination } from "./client.ts";
+import { type ApiClient, describeRepository, gitAuthConfig, pagination } from "./client.ts";
 
 const repositorySchema = z.object({
 	clone_url: z.httpUrl(),
@@ -22,6 +22,6 @@ export const createGiteaApi = (token?: string): ApiClient => {
 			const endpoint = new URL(`/api/v1/repos/${repositoryName(url)}`, new URL(url).origin);
 			return describeRepository(endpoint, headers);
 		},
-		gitArgs: token ? gitAuthArgs("oauth2", token) : [],
+		gitConfig: token ? gitAuthConfig("oauth2", token) : [],
 	};
 };

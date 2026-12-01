@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { GitHubArchiverCommandError } from "./error.ts";
 
 export type RunOptions = {
 	env?: NodeJS.ProcessEnv;
@@ -41,7 +42,7 @@ export const run = async (commands: string[], options: RunOptions): Promise<RunR
 				return;
 			}
 
-			reject(new Error(`${commands.join(" ")} failed: ${signal ?? code}\n${output[1]}`));
+			reject(new GitHubArchiverCommandError(commands, signal ?? code, output[1]));
 		});
 	});
 

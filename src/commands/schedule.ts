@@ -82,7 +82,7 @@ export default class Schedule extends Command {
 									path: placeholder(config.output, { name, provider: query.provider }),
 									url: query.url,
 									description: await safeCommand(() => api.describe(query.url)),
-									gitArgs: api.gitArgs,
+									gitConfig: api.gitConfig,
 								};
 								break;
 							}
@@ -100,7 +100,7 @@ export default class Schedule extends Command {
 										path: placeholder(config.output, { name, provider: query.provider }),
 										url,
 										description,
-										gitArgs: api.gitArgs,
+										gitConfig: api.gitConfig,
 									};
 								}
 								break;
@@ -120,11 +120,11 @@ export default class Schedule extends Command {
 					}
 				})();
 
-				const promises = repositories.map(async ({ name, path, url, description, gitArgs }) => {
+				const promises = repositories.map(async ({ name, path, url, description, gitConfig }) => {
 					await semaphore.runExclusive(async () => {
 						try {
 							logger.info(`Archiving repository: ${name}`);
-							const repository = git.repository(path, gitArgs);
+							const repository = git.repository(path, gitConfig);
 							const exists = await repository.has();
 
 							if (exists) {
@@ -137,6 +137,11 @@ export default class Schedule extends Command {
 
 							await repository.writeWebLastModified();
 							await repository.writeDescription(description ?? "");
+
+							const missing = await safeCommand(() => repository.fetchLfs());
+							if (missing.length > 0) {
+								logger.warn(`Skipped ${missing.length} LFS objects of ${name} that no longer exist upstream: ${missing.join(", ")}`);
+							}
 
 							logger.debug(`Finished archiving repository: ${name}`);
 						} catch (error) {

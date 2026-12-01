@@ -1,5 +1,6 @@
 import LinkHeader from "http-link-header";
 import z from "zod";
+import type { GitConfig } from "../gitconfig.ts";
 
 export type RepositoryMetadata = { url: URL; description?: string };
 
@@ -8,19 +9,19 @@ export type RepositoryLocator = {
 	name: string;
 	url: URL;
 	description?: string;
-	gitArgs: string[];
+	gitConfig: GitConfig;
 };
 
 export type ApiClient = {
 	query: (url: string) => Promise<string[]>;
 	parse: (value: string) => RepositoryMetadata;
 	describe: (url: URL) => Promise<string | undefined>;
-	gitArgs: string[];
+	gitConfig: GitConfig;
 };
 
-export const gitAuthArgs = (user: string, token: string) => {
+export const gitAuthConfig = (user: string, token: string): GitConfig => {
 	const basic = Buffer.from(`${user}:${token}`).toString("base64");
-	return ["-c", `http.extraHeader=Authorization: Basic ${basic}`];
+	return [["http.extraHeader", `Authorization: Basic ${basic}`]];
 };
 
 const descriptionSchema = z.object({ description: z.string().nullable().optional() });

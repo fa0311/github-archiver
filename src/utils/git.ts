@@ -1,11 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
+import { GitHubArchiverCommandError, GitHubArchiverPermanentError } from "./error.ts";
 import { statIfExists } from "./fs.ts";
+import { type GitConfig, gitConfigEnv } from "./gitconfig.ts";
+import { classifyLfsFetchFailure } from "./lfs.ts";
 import { type RunOptions, run } from "./spawn.ts";
 
 export const createGitSpawn = (git: string, options: RunOptions) => {
 	return {
-		repository: (repositoryPath: string, args: string[]) => {
+		repository: (repositoryPath: string, config: GitConfig) => {
+			const repositoryOptions = { ...options, env: gitConfigEnv(options.env ?? process.env, config) };
+
 			const removeStaleHeadLock = async () => {
 				const lockPath = path.join(repositoryPath, "HEAD.lock");
 				const stat = await statIfExists(lockPath);
@@ -22,16 +27,13 @@ export const createGitSpawn = (git: string, options: RunOptions) => {
 					await fs.promises.rm(repositoryPath, { recursive: true, force: true });
 				},
 				clone: async (url: string) => {
-					const result = await run([git, ...args, "clone", "--mirror", url, repositoryPath], options);
-					await run([git, ...args, "-C", repositoryPath, "lfs", "fetch", "--all", "origin"], options);
-					return result;
+					await run([git, "clone", "--mirror", url, repositoryPath], repositoryOptions);
 				},
 				fetch: async () => {
 					await removeStaleHeadLock();
 					await run(
 						[
 							git,
-							...args,
 							"-c",
 							"gc.auto=0",
 							"-C",
@@ -43,22 +45,39 @@ export const createGitSpawn = (git: string, options: RunOptions) => {
 							"--show-forced-updates",
 							"+refs/*:refs/*",
 						],
-						options,
+						repositoryOptions,
 					);
-					await removeStaleHeadLock();
-					await run([git, ...args, "-C", repositoryPath, "lfs", "fetch", "--all", "origin"], options);
-					const output = await run([git, ...args, "-C", repositoryPath, "ls-remote", "--symref", "origin", "HEAD"], options);
+					const output = await run([git, "-C", repositoryPath, "ls-remote", "--symref", "origin", "HEAD"], repositoryOptions);
 					const head = output.symbolicRef("HEAD");
 					if (head) {
 						await removeStaleHeadLock();
-						await run([git, "-C", repositoryPath, "symbolic-ref", "HEAD", head], options);
+						await run([git, "-C", repositoryPath, "symbolic-ref", "HEAD", head], repositoryOptions);
+					}
+				},
+				fetchLfs: async () => {
+					try {
+						await run([git, "-C", repositoryPath, "lfs", "fetch", "--all", "origin"], repositoryOptions);
+						return [];
+					} catch (error) {
+						if (!(error instanceof GitHubArchiverCommandError)) {
+							throw error;
+						}
+						const failure = classifyLfsFetchFailure(error.stderr);
+						switch (failure.type) {
+							case "missing":
+								return failure.oids;
+							case "transient":
+								throw error;
+							case "other":
+								throw new GitHubArchiverPermanentError(error.message, { cause: error });
+						}
 					}
 				},
 				writeDescription: async (description: string) => {
 					await fs.promises.writeFile(path.join(repositoryPath, "description"), description);
 				},
 				writeWebLastModified: async () => {
-					const { stdout } = await run([git, "-C", repositoryPath, "log", "--all", "-1", "--format=%ct"], options);
+					const { stdout } = await run([git, "-C", repositoryPath, "log", "--all", "-1", "--format=%ct"], repositoryOptions);
 					const lastModified = new Date(Number(stdout) * 1000).toUTCString();
 					const webInfoPath = path.join(repositoryPath, "info", "web");
 					await fs.promises.mkdir(webInfoPath, { recursive: true });
