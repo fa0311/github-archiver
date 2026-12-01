@@ -16,12 +16,12 @@ export type ApiClient = {
 	query: (url: string) => Promise<string[]>;
 	parse: (value: string) => RepositoryMetadata;
 	describe: (url: URL) => Promise<string | undefined>;
-	gitConfig: GitConfig;
+	gitConfig: (url: URL) => GitConfig;
 };
 
-export const gitAuthConfig = (user: string, token: string): GitConfig => {
+export const gitAuthConfig = (url: URL, user: string, token: string): GitConfig => {
 	const basic = Buffer.from(`${user}:${token}`).toString("base64");
-	return [["http.extraHeader", `Authorization: Basic ${basic}`]];
+	return [[`http.${url.origin}/.extraHeader`, `Authorization: Basic ${basic}`]];
 };
 
 const descriptionSchema = z.object({ description: z.string().nullable().optional() });

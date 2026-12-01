@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createGitHubApi } from "../../../src/utils/api/github.ts";
-import { GitHubArchiverCommandError, GitHubArchiverError, GitHubArchiverPermanentError } from "../../../src/utils/error.ts";
+import { GitHubArchiverCommandError, GitHubArchiverPermanentError } from "../../../src/utils/error.ts";
 import { createGitSpawn } from "../../../src/utils/git.ts";
 import { run } from "../../../src/utils/spawn.ts";
 
@@ -8,11 +8,15 @@ vi.mock("../../../src/utils/spawn.ts", () => ({ run: vi.fn() }));
 
 const token = "ghp_secret";
 const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+const url = "https://github.com/owner/repo.git";
 const oid = "3b5d6955e2cb6358076fa3c67cc5182f13ee45707e0fade1829ff7d012ed2d0e";
 const lfsFailure = (stderr: string) => new GitHubArchiverCommandError(["git", "lfs", "fetch", "--all", "origin"], 2, stderr);
 
 const createRepository = () => {
-	return createGitSpawn("git", { env: { PATH: "/bin" } }).repository("/nonexistent/archive.git", createGitHubApi(token).gitConfig);
+	return createGitSpawn("git", { env: { PATH: "/bin" } }).repository(
+		"/nonexistent/archive.git",
+		createGitHubApi(token).gitConfig(new URL(url)),
+	);
 };
 
 describe("createGitSpawn", () => {
@@ -24,7 +28,7 @@ describe("createGitSpawn", () => {
 	it("passes the token through the environment and never through argv", async () => {
 		const repository = createRepository();
 
-		await repository.clone("https://github.com/owner/repo.git");
+		await repository.clone(url);
 		await repository.fetch();
 		await repository.fetchLfs();
 
@@ -42,23 +46,9 @@ describe("createGitSpawn", () => {
 			expect(options.env).toEqual({
 				PATH: "/bin",
 				GIT_CONFIG_COUNT: "1",
-				GIT_CONFIG_KEY_0: "http.extraHeader",
+				GIT_CONFIG_KEY_0: "http.https://github.com/.extraHeader",
 				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
 			});
-		}
-	});
-
-	it("keeps the token out of command failure messages", async () => {
-		vi.mocked(run).mockImplementation(async (commands) => {
-			throw new GitHubArchiverCommandError(commands, 128, "fatal: repository not found\n");
-		});
-		const repository = createRepository();
-
-		for (const command of [() => repository.clone("https://github.com/owner/repo.git"), repository.fetch, repository.fetchLfs]) {
-			const error = await command().catch((error: Error) => error);
-			expect(error).toBeInstanceOf(GitHubArchiverError);
-			expect((error as Error).message).not.toContain(basic);
-			expect((error as Error).message).not.toContain(token);
 		}
 	});
 

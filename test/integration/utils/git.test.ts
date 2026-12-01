@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -308,6 +309,63 @@ describe("createGitSpawn", () => {
 		await expect(repository.fetchLfs()).resolves.toEqual([oid]);
 	});
 
+	it("reports LFS objects whose download answers 404 without failing", async () => {
+		const { archive, archivePath, git, clone } = await createArchive();
+		const oid = "3b5d6955e2cb6358076fa3c67cc5182f13ee45707e0fade1829ff7d012ed2d0e";
+		await git.commit("asset.bin", `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize 12\n`);
+		await clone();
+
+		await using storage = http.createServer((_, response) => {
+			response.writeHead(404).end();
+		});
+		const href = `${await listen(storage)}/objects/${oid}?signature=secret`;
+		await using server = http.createServer((_, response) => {
+			response.writeHead(200, { "Content-Type": "application/vnd.git-lfs+json" });
+			response.end(JSON.stringify({ transfer: "basic", objects: [{ oid, size: 12, actions: { download: { href } } }] }));
+		});
+		const repository = archive.repository(archivePath, [
+			["lfs.url", `${await listen(server)}/lfs`],
+			["lfs.transfer.maxretries", "1"],
+		]);
+
+		await expect(repository.fetchLfs()).resolves.toEqual([oid]);
+	});
+
+	it("sends the token to the repository host only, not to LFS storage on another host", async () => {
+		const { archive, archivePath, git, clone } = await createArchive();
+		const content = "lfs content\n";
+		const oid = createHash("sha256").update(content).digest("hex");
+		await git.commit("asset.bin", `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${content.length}\n`);
+		await clone();
+
+		const token = "ghp_secret";
+		const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+		const storageAuthorizations: (string | undefined)[] = [];
+		const serverAuthorizations: (string | undefined)[] = [];
+		await using storage = http.createServer((request, response) => {
+			storageAuthorizations.push(request.headers.authorization);
+			response.writeHead(200, { "Content-Type": "application/octet-stream" }).end(content);
+		});
+		const href = `${await listen(storage)}/objects/${oid}`;
+		await using server = http.createServer((request, response) => {
+			serverAuthorizations.push(request.headers.authorization);
+			response.writeHead(200, { "Content-Type": "application/vnd.git-lfs+json" });
+			response.end(JSON.stringify({ transfer: "basic", objects: [{ oid, size: content.length, actions: { download: { href } } }] }));
+		});
+		const url = await listen(server);
+		const repository = archive.repository(archivePath, [
+			...createGitHubApi(token).gitConfig(new URL(`${url}/owner/repo.git`)),
+			["lfs.url", `${url}/owner/repo.git/info/lfs`],
+		]);
+
+		await expect(repository.fetchLfs()).resolves.toEqual([]);
+		await expect(
+			fs.promises.readFile(path.join(archivePath, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid), "utf8"),
+		).resolves.toBe(content);
+		expect(serverAuthorizations).toEqual([`Basic ${basic}`]);
+		expect(storageAuthorizations).toEqual([undefined]);
+	});
+
 	it("sends the token from the environment and keeps it out of failures", async () => {
 		const temp = await integration.temp();
 		const token = "ghp_secret";
@@ -318,9 +376,13 @@ describe("createGitSpawn", () => {
 			authorizations.push(request.headers.authorization);
 			response.writeHead(404).end();
 		});
-		const repository = createGitSpawn("git", { env }).repository(path.join(temp, "archive.git"), createGitHubApi(token).gitConfig);
+		const url = `${await listen(server)}/owner/repo.git`;
+		const repository = createGitSpawn("git", { env }).repository(
+			path.join(temp, "archive.git"),
+			createGitHubApi(token).gitConfig(new URL(url)),
+		);
 
-		const error = await repository.clone(`${await listen(server)}/owner/repo.git`).catch((error: Error) => error);
+		const error = await repository.clone(url).catch((error: Error) => error);
 		expect(error).toBeInstanceOf(GitHubArchiverCommandError);
 		expect((error as Error).message).not.toContain(basic);
 		expect((error as Error).message).not.toContain(token);

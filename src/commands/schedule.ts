@@ -82,7 +82,7 @@ export default class Schedule extends Command {
 									path: placeholder(config.output, { name, provider: query.provider }),
 									url: query.url,
 									description: await safeCommand(() => api.describe(query.url)),
-									gitConfig: api.gitConfig,
+									gitConfig: api.gitConfig(query.url),
 								};
 								break;
 							}
@@ -100,7 +100,7 @@ export default class Schedule extends Command {
 										path: placeholder(config.output, { name, provider: query.provider }),
 										url,
 										description,
-										gitConfig: api.gitConfig,
+										gitConfig: api.gitConfig(url),
 									};
 								}
 								break;

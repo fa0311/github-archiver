@@ -161,7 +161,7 @@ If you already authenticated with GitHub CLI, you can reuse that token:
 export GH_TOKEN="$(gh auth token)"
 ```
 
-For private repositories over HTTPS, the provider token is injected into `git clone --mirror`, `git fetch`, and `git lfs fetch` automatically via `http.extraHeader`, so no separate Git credential setup is required. The header is handed to Git through `GIT_CONFIG_*` environment variables, so the token never appears in the process list or in error messages.
+For private repositories over HTTPS, the provider token is injected into `git clone --mirror`, `git fetch`, and `git lfs fetch` automatically via `http.<origin>/.extraHeader`, so no separate Git credential setup is required. The header is scoped to the origin of the repository URL, so it is not sent to LFS object storage on another host. The header is handed to Git through `GIT_CONFIG_*` environment variables, so the token never appears in the process list or in error messages.
 
 #### Schedule Command Only
 
@@ -198,7 +198,7 @@ github-archiver archive $(gh api --paginate '/orgs/ORG/repos?per_page=100' --jq 
 ```
 
 `queries[].type = "url"` supports GitHub, GitLab, and configured Gitea hosts. `queries[].type = "api"` fetches the full API URL in `path`, follows pagination via the `Link` header, and pipes each page through the `jq` binary to select repositories. The filter just emits one repository object per line (e.g. `.[]`, optionally with `select(...)` to filter) — the `provider` client reads each provider's own clone-URL field and description, so the jq stays the same across providers. `provider` also selects which token is sent (GitHub `Authorization: Bearer`, GitLab `PRIVATE-TOKEN`, Gitea `Authorization: token`). During scheduled runs, existing archive directories are updated with `git fetch`, and missing ones are cloned.
-Git LFS repositories are synced with `git lfs fetch --all origin` as the last step, after the refs, default branch, description, and last-modified time are up to date, so the archive includes LFS objects as well. LFS objects that were deleted upstream (the server answers `404 Object does not exist on the server`) cannot be recovered: they are logged as a warning with their OIDs and do not fail the repository or the completion status. Network errors, rate limits, and server errors are retried; anything else (such as an authorization error) fails the repository.
+Git LFS repositories are synced with `git lfs fetch --all origin` as the last step, after the refs, default branch, description, and last-modified time are up to date, so the archive includes LFS objects as well. LFS objects that were deleted upstream (the server answers 404 for that object, either in the batch response or when downloading it) cannot be recovered: they are logged as a warning with their OIDs and do not fail the repository or the completion status. Network errors, rate limits, and server errors are retried; anything else (such as an authorization error, or a 404 for the repository or its LFS endpoint as a whole) fails the repository without retrying.
 
 ## 🎨 Placeholders
 

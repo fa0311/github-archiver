@@ -80,7 +80,7 @@ export default class Archive extends Command {
 					path: placeholder(flags.output, { name, provider: flags.provider }),
 					url: input,
 					description: await safeCommand(() => api.describe(input)),
-					gitConfig: api.gitConfig,
+					gitConfig: api.gitConfig(input),
 				};
 			}
 			return Object.values(result);
